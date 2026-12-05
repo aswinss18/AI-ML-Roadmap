@@ -1,0 +1,20 @@
+[project]
+name = "dataset-generator"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+authors = [
+    { name = "aswin", email = "aswinartography18@gmail.com" }
+]
+requires-python = ">=3.14"
+dependencies = [
+    "fastapi[standard]>=0.165.2",
+    "openai>=3.65.0",
+]
+
+[project.scripts]
+dataset-generator = "dataset_generator:main"
+
+[build-system]
+requires = ["uv_build>=0.12.21,<0.13.0"]
+build-backend = "uv_build"
