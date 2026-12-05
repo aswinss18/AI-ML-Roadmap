@@ -105,6 +105,20 @@ Flight lookup uses Aviationstack and works without Ollama. Ask Lisa requires
 an installed Ollama model that supports tools and uses the browser's timezone
 for relative dates.
 
+## Meeting minutes
+
+Start Ollama with `llama3.2` available, then run `uv run fastapi dev main.py`
+from `projects/meeting-minutes`. Open **Meeting minutes** in the sidebar to
+record from your microphone or upload audio. The transcript includes timestamps,
+and the summary, decisions, and action items appear as they stream in.
+
+`POST /meeting-minutes` returns a JSON object with `transcript`, `language`,
+and `meeting_minutes` by default. Send `Accept: application/x-ndjson` to stream.
+
+The page connects to `http://localhost:8000` by default. If you run FastAPI on
+another port, set `NEXT_PUBLIC_MEETING_MINUTES_API_BASE_URL` in `.env.local`
+before starting Next.js. The API allows the frontend origin `http://localhost:3000`.
+
 ## Learn More
 
 To learn more about Next.js, take a look at the following resources:

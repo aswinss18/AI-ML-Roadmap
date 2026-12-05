@@ -10,6 +10,7 @@ import {
   AudioLines,
   BookOpen,
   CircleHelp,
+  ClipboardList,
   FileText,
   Layers2,
   Moon,
@@ -88,6 +89,13 @@ export const WORKSPACE_LINKS = [
     shortLabel: "Flights",
     description: "Look up flight status and chat with Lisa",
     icon: Plane,
+  },
+  {
+    href: "/meeting-minutes",
+    label: "Meeting minutes",
+    shortLabel: "Minutes",
+    description: "Turn meeting audio into a transcript and minutes",
+    icon: ClipboardList,
   },
 ];
 

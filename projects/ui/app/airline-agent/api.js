@@ -1,3 +1,5 @@
+import { readNdjson } from "@/lib/ndjson";
+
 const API_URL = (
   process.env.NEXT_PUBLIC_AIRLINE_AGENT_API_BASE_URL || "http://localhost:8000"
 ).replace(/\/+$/, "");
@@ -43,21 +45,5 @@ export async function* readChatEvents(response) {
   ) {
     throw new Error("The airline API did not return a chat event stream.");
   }
-  const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
-  let pending = "";
-  try {
-    while (true) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      const lines = (pending + value).split("\n");
-      pending = lines.pop();
-      for (const line of lines) {
-        if (line.trim()) yield JSON.parse(line);
-      }
-    }
-    if (pending.trim()) yield JSON.parse(pending);
-  } finally {
-    await reader.cancel().catch(() => {});
-    reader.releaseLock();
-  }
+  yield* readNdjson(response.body);
 }
