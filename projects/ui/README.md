@@ -119,6 +119,17 @@ The page connects to `http://localhost:8000` by default. If you run FastAPI on
 another port, set `NEXT_PUBLIC_MEETING_MINUTES_API_BASE_URL` in `.env.local`
 before starting Next.js. The API allows the frontend origin `http://localhost:3000`.
 
+## Dataset generator
+
+Run `uv run fastapi dev main.py` from `projects/dataset-generator` with Ollama
+running. Open **Dataset generator** in the sidebar to set the prompt, record
+count, and fields. The JSON tab streams the response as the model writes it.
+The Table tab shows completed records, and you can download the results as JSON.
+
+The default API address is `http://localhost:8000`. To run it alongside another
+API on a separate port, pass `--port` to FastAPI and set
+`NEXT_PUBLIC_DATASET_GENERATOR_API_BASE_URL` in `.env.local` before starting Next.js.
+
 ## Learn More
 
 To learn more about Next.js, take a look at the following resources:

@@ -11,6 +11,7 @@ import {
   BookOpen,
   CircleHelp,
   ClipboardList,
+  Database,
   FileText,
   Layers2,
   Moon,
@@ -96,6 +97,13 @@ export const WORKSPACE_LINKS = [
     shortLabel: "Minutes",
     description: "Turn meeting audio into a transcript and minutes",
     icon: ClipboardList,
+  },
+  {
+    href: "/dataset-generator",
+    label: "Dataset generator",
+    shortLabel: "Datasets",
+    description: "Generate datasets with the fields you define",
+    icon: Database,
   },
 ];
 
