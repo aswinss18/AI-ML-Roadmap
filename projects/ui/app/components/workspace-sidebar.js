@@ -11,6 +11,7 @@ import {
   BookOpen,
   CircleHelp,
   ClipboardList,
+  Code2,
   Database,
   FileText,
   Layers2,
@@ -104,6 +105,13 @@ export const WORKSPACE_LINKS = [
     shortLabel: "Datasets",
     description: "Generate datasets with the fields you define",
     icon: Database,
+  },
+  {
+    href: "/code-generator",
+    label: "Code generator",
+    shortLabel: "Code",
+    description: "Convert code snippets between programming languages",
+    icon: Code2,
   },
 ];
 

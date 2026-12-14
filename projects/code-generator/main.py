@@ -65,18 +65,27 @@ async def generate_code(request: Request):
     except Exception:
         raise HTTPException(status_code=422, detail="Expected code and language fields")
 
-    prompt = f"Convert the following code to high performance {code_request.language}:\n\n{code_request.code}"
+    prompt = f"Convert the following code to high performance {code_request.language}:\n\n{code_request.code}, Output only the code without any explanation or comments or header or footer text"
 
     try:
         response = client.responses.create(
             model=model,
             input=prompt,
             max_output_tokens=500,
-            temperature=0.5
+            temperature=0.5,
+            stream=True,
         )
-        generated_code = response.output_text
+
+        def stream_code():
+            try:
+                for event in response:
+                    if event.type == "response.output_text.delta":
+                        yield event.delta
+            finally:
+                response.close()
+
         return StreamingResponse(
-            iter([generated_code]),
+            stream_code(),
             media_type="text/plain"
         )
     except APIError as e:
