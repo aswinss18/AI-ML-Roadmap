@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Check, Code2, Copy, Loader2, Plus, Square, Trash2 } from "lucide-react";
+import { AlignLeft, Check, Code2, Copy, Loader2, Play, Plus, Square, Trash2 } from "lucide-react";
 import { ErrorNotice, ResponseStatus } from "@/components/studio-ui";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
@@ -23,6 +23,7 @@ const LANGUAGES = [
   "JavaScript",
   "TypeScript",
   "Java",
+  "C",
   "C#",
   "C++",
   "Go",
@@ -33,7 +34,53 @@ const LANGUAGES = [
   "Swift",
   "SQL",
   "Bash",
+  "JSON",
+  "HTML",
+  "CSS",
+  "Markdown",
+  "YAML",
+  "GraphQL",
 ];
+
+const RUNNABLE_LANGUAGES = new Set([
+  "Python", "JavaScript", "TypeScript", "Java", "C", "C++", "Go", "Rust", "Ruby", "PHP", "Bash",
+]);
+
+const FORMATTERS = {
+  JavaScript: { parser: "babel", plugins: ["babel", "estree"] },
+  TypeScript: { parser: "typescript", plugins: ["typescript", "estree"] },
+  JSON: { parser: "json", plugins: ["babel", "estree"] },
+  HTML: { parser: "html", plugins: ["html"] },
+  CSS: { parser: "css", plugins: ["postcss"] },
+  Markdown: { parser: "markdown", plugins: ["markdown"] },
+  YAML: { parser: "yaml", plugins: ["yaml"] },
+  GraphQL: { parser: "graphql", plugins: ["graphql"] },
+};
+
+const PRETTIER_PLUGIN_IMPORTS = {
+  babel: () => import("prettier/plugins/babel"),
+  estree: () => import("prettier/plugins/estree"),
+  typescript: () => import("prettier/plugins/typescript"),
+  html: () => import("prettier/plugins/html"),
+  postcss: () => import("prettier/plugins/postcss"),
+  markdown: () => import("prettier/plugins/markdown"),
+  yaml: () => import("prettier/plugins/yaml"),
+  graphql: () => import("prettier/plugins/graphql"),
+};
+
+const RUNNER_HELP = "Python, JavaScript, TypeScript, Java, C, C++, Go, Rust, Ruby, PHP, and Bash";
+const FORMAT_HELP = "JavaScript, TypeScript, JSON, HTML, CSS, Markdown, YAML, and GraphQL";
+
+async function formatSource(code, language) {
+  const formatter = FORMATTERS[language];
+  if (!formatter) {
+    throw new Error("Formatting is available for JavaScript, TypeScript, JSON, HTML, CSS, Markdown, YAML, and GraphQL.");
+  }
+
+  const prettier = await import("prettier/standalone");
+  const plugins = await Promise.all(formatter.plugins.map((name) => PRETTIER_PLUGIN_IMPORTS[name]()));
+  return prettier.format(code, { parser: formatter.parser, plugins });
+}
 
 function LineNumbers({ count, className, lineRef }) {
   return (
@@ -126,6 +173,36 @@ function CodeOutput({ value, streaming }) {
   );
 }
 
+function ExecutionConsole({ result, running, language }) {
+  if (!result && !running) return null;
+
+  return (
+    <section className="code-execution-console" aria-label={`${language || "Code"} run results`} aria-busy={running}>
+      <header className="code-execution-header">
+        <h3>Run results</h3>
+        {running ? (
+          <span className="code-run-status" role="status"><Loader2 className="animate-spin" aria-hidden="true" /> Running {language}…</span>
+        ) : result.error ? (
+          <span className="code-run-status is-error" role="status">Could not run</span>
+        ) : (
+          <span className={`code-run-status ${result.success ? "is-success" : "is-error"}`} role="status">
+            {result.timed_out ? "Timed out" : result.output_limited ? "Output limit reached" : `Exit ${result.exit_code}`}
+            {` · ${result.execution_time_ms} ms`}
+          </span>
+        )}
+      </header>
+      {result?.error ? (
+        <p className="code-execution-error">{result.error}</p>
+      ) : result && (
+        <div className="code-execution-content">
+          {result.stdout ? <pre aria-label="Program output">{result.stdout}</pre> : <p>No output from this run.</p>}
+          {result.stderr && <pre className="code-execution-stderr" aria-label="Program errors">{result.stderr}</pre>}
+        </div>
+      )}
+    </section>
+  );
+}
+
 async function getApiError(response) {
   let detail = "";
   const responseCopy = response.clone();
@@ -142,17 +219,24 @@ async function getApiError(response) {
 
 export default function CodeGeneratorPage() {
   const [snippets, setSnippets] = useState([{ id: 0, code: "" }]);
+  const [inputLanguage, setInputLanguage] = useState("");
   const [language, setLanguage] = useState("");
   const [output, setOutput] = useState("");
   const [outputLanguage, setOutputLanguage] = useState("");
   const [status, setStatus] = useState("");
+  const [formatting, setFormatting] = useState("");
+  const [runningPane, setRunningPane] = useState("");
+  const [executionResults, setExecutionResults] = useState({ input: null, output: null });
   const [error, setError] = useState("");
   const [copied, setCopied] = useState(false);
   const activeRequest = useRef(null);
+  const executionRequest = useRef(null);
   const nextSnippetId = useRef(1);
   const pendingFocusId = useRef(null);
   const snippetInputs = useRef(new Map());
   const busy = status === "Connecting to the code generator…" || status === "Streaming converted code…";
+  const sourceCode = snippets.map(({ code }) => code).filter((code) => code.trim()).join("\n\n");
+  const controlsBusy = busy || Boolean(formatting) || Boolean(runningPane);
 
   useEffect(() => {
     const id = pendingFocusId.current;
@@ -164,10 +248,13 @@ export default function CodeGeneratorPage() {
   useEffect(() => () => {
     activeRequest.current?.abort();
     activeRequest.current = null;
+    executionRequest.current?.abort();
+    executionRequest.current = null;
   }, []);
 
   function updateSnippet(id, code) {
     setError("");
+    setExecutionResults((current) => ({ ...current, input: null }));
     setSnippets((current) => current.map((snippet) => (
       snippet.id === id ? { ...snippet, code } : snippet
     )));
@@ -175,6 +262,7 @@ export default function CodeGeneratorPage() {
 
   function addSnippet() {
     setError("");
+    setExecutionResults((current) => ({ ...current, input: null }));
     const id = nextSnippetId.current++;
     pendingFocusId.current = id;
     setSnippets((current) => [...current, { id, code: "" }]);
@@ -182,6 +270,7 @@ export default function CodeGeneratorPage() {
 
   function removeSnippet(id) {
     setError("");
+    setExecutionResults((current) => ({ ...current, input: null }));
     const index = snippets.findIndex((snippet) => snippet.id === id);
     const focusTarget = snippets[index + 1] ?? snippets[index - 1];
     pendingFocusId.current = focusTarget?.id ?? null;
@@ -196,11 +285,92 @@ export default function CodeGeneratorPage() {
     }
   }
 
+  async function formatInput() {
+    if (!sourceCode) {
+      setError("Paste code into a snippet before formatting it.");
+      return;
+    }
+    if (!inputLanguage) {
+      setError("Choose the input language before formatting the snippets.");
+      return;
+    }
+    setFormatting("input");
+    setError("");
+    try {
+      const formatted = await Promise.all(snippets.map((snippet) => (
+        snippet.code.trim() ? formatSource(snippet.code, inputLanguage) : snippet.code
+      )));
+      setSnippets((current) => current.map((snippet, index) => ({ ...snippet, code: formatted[index] })));
+      setExecutionResults((current) => ({ ...current, input: null }));
+    } catch (failure) {
+      setError(failure.message || "Could not format the input code.");
+    } finally {
+      setFormatting("");
+    }
+  }
+
+  async function formatOutput() {
+    if (!output) return;
+    if (!(outputLanguage || language)) {
+      setError("Choose the output language before formatting the converted code.");
+      return;
+    }
+    setFormatting("output");
+    setError("");
+    try {
+      setOutput(await formatSource(output, outputLanguage || language));
+      setExecutionResults((current) => ({ ...current, output: null }));
+    } catch (failure) {
+      setError(failure.message || "Could not format the converted code.");
+    } finally {
+      setFormatting("");
+    }
+  }
+
+  async function runCode(pane) {
+    const code = pane === "input" ? sourceCode : output;
+    const selectedLanguage = pane === "input" ? inputLanguage : outputLanguage || language;
+    if (!code.trim() || !selectedLanguage || runningPane) return;
+
+    const request = new AbortController();
+    executionRequest.current = request;
+    setRunningPane(pane);
+    setError("");
+    setExecutionResults((current) => ({ ...current, [pane]: null }));
+
+    try {
+      const response = await fetch(`${API_URL}/execute_code`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify({ code, language: selectedLanguage }),
+        signal: request.signal,
+      });
+      const result = await response.json().catch(() => null);
+      if (!response.ok) {
+        throw new Error(typeof result?.detail === "string" ? result.detail : "The code runner could not run this snippet.");
+      }
+      setExecutionResults((current) => ({ ...current, [pane]: result }));
+    } catch (failure) {
+      if (request.signal.aborted) return;
+      setExecutionResults((current) => ({
+        ...current,
+        [pane]: {
+          error: failure instanceof TypeError
+            ? "Could not reach the local Docker runner. Check that the code generator API and Docker are running."
+            : failure.message,
+        },
+      }));
+    } finally {
+      if (executionRequest.current === request) executionRequest.current = null;
+      setRunningPane("");
+    }
+  }
+
   async function generate(event) {
     event.preventDefault();
-    if (activeRequest.current) return;
+    if (activeRequest.current || controlsBusy) return;
 
-    const code = snippets.map(({ code: source }) => source).filter((source) => source.trim()).join("\n\n");
+    const code = sourceCode;
     if (!code) {
       setError("Paste code into at least one snippet before converting it.");
       return;
@@ -209,11 +379,16 @@ export default function CodeGeneratorPage() {
       setError("Choose the programming language for the converted code.");
       return;
     }
+    if (!inputLanguage) {
+      setError("Choose the input programming language.");
+      return;
+    }
 
     const request = new AbortController();
     activeRequest.current = request;
     setOutput("");
     setOutputLanguage(language);
+    setExecutionResults((current) => ({ ...current, output: null }));
     setError("");
     setCopied(false);
     setStatus("Connecting to the code generator…");
@@ -222,7 +397,7 @@ export default function CodeGeneratorPage() {
       const response = await fetch(`${API_URL}/generate_code`, {
         method: "POST",
         headers: { "Content-Type": "application/json", Accept: "text/plain" },
-        body: JSON.stringify({ code, language }),
+        body: JSON.stringify({ code, language, source_language: inputLanguage }),
         signal: request.signal,
       });
 
@@ -279,13 +454,29 @@ export default function CodeGeneratorPage() {
           </div>
           <div className="code-convert-controls">
             <div className="code-language-field">
+              <Label htmlFor="input-language">Input language</Label>
+              <Select value={inputLanguage} onValueChange={(value) => {
+                setInputLanguage(value);
+                setError("");
+                setExecutionResults((current) => ({ ...current, input: null }));
+              }} disabled={controlsBusy}>
+                <SelectTrigger id="input-language" className="code-language-select">
+                  <SelectValue placeholder="Select input" />
+                </SelectTrigger>
+                <SelectContent position="popper" align="end" collisionPadding={16}>
+                  {LANGUAGES.map((item) => <SelectItem key={item} value={item}>{item}</SelectItem>)}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="code-language-field">
               <Label htmlFor="target-language">Convert to</Label>
               <Select value={language} onValueChange={(value) => {
                 setLanguage(value);
+                setExecutionResults((current) => ({ ...current, output: null }));
                 setError("");
-              }} disabled={busy}>
-                <SelectTrigger id="target-language" className="code-language-select" aria-label="Target programming language">
-                  <SelectValue placeholder="Choose language" />
+              }} disabled={controlsBusy}>
+                <SelectTrigger id="target-language" className="code-language-select">
+                  <SelectValue placeholder="Choose target" />
                 </SelectTrigger>
                 <SelectContent position="popper" align="end" collisionPadding={16}>
                   {LANGUAGES.map((item) => <SelectItem key={item} value={item}>{item}</SelectItem>)}
@@ -297,7 +488,7 @@ export default function CodeGeneratorPage() {
                 <Square aria-hidden="true" /> Stop
               </Button>
             ) : (
-              <Button type="submit" className="code-action-button">
+              <Button type="submit" className="code-action-button" disabled={controlsBusy || !sourceCode || !inputLanguage || !language}>
                 <Code2 aria-hidden="true" /> Convert code
               </Button>
             )}
@@ -313,9 +504,27 @@ export default function CodeGeneratorPage() {
                 <h2 id="source-heading">Source snippets</h2>
                 <span>{snippets.length} {snippets.length === 1 ? "snippet" : "snippets"}</span>
               </div>
-              <Button type="button" variant="outline" className="code-add-button" disabled={busy} onClick={addSnippet}>
-                <Plus aria-hidden="true" /> Add snippet
-              </Button>
+              <div className="code-pane-actions">
+                <Button type="button" variant="outline" className="code-tool-button" disabled={controlsBusy} onClick={formatInput}>
+                  {formatting === "input" ? <Loader2 className="animate-spin" aria-hidden="true" /> : <AlignLeft aria-hidden="true" />}
+                  {formatting === "input" ? "Formatting" : "Format"}
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="code-tool-button"
+                  disabled={controlsBusy || !sourceCode || !RUNNABLE_LANGUAGES.has(inputLanguage)}
+                  title={RUNNABLE_LANGUAGES.has(inputLanguage) ? "Run source code in the Docker sandbox" : `Run supports ${RUNNER_HELP}`}
+                  aria-describedby="source-run-help"
+                  onClick={() => runCode("input")}
+                >
+                  {runningPane === "input" ? <Loader2 className="animate-spin" aria-hidden="true" /> : <Play aria-hidden="true" />}
+                  {runningPane === "input" ? "Running" : "Run input"}
+                </Button>
+                <Button type="button" variant="outline" className="code-tool-button" disabled={controlsBusy} onClick={addSnippet}>
+                  <Plus aria-hidden="true" /> Add snippet
+                </Button>
+              </div>
             </header>
             <div className="code-snippet-list">
               {snippets.map((snippet, index) => (
@@ -323,7 +532,7 @@ export default function CodeGeneratorPage() {
                   <SnippetEditor
                     snippet={snippet}
                     index={index}
-                    disabled={busy}
+                    disabled={controlsBusy}
                     onChange={updateSnippet}
                     onSubmit={submitFromEditor}
                     inputRef={(element) => {
@@ -337,7 +546,7 @@ export default function CodeGeneratorPage() {
                       variant="ghost"
                       size="icon"
                       className="code-remove-button"
-                      disabled={busy}
+                      disabled={controlsBusy}
                       aria-label={`Remove code snippet ${index + 1}`}
                       onClick={() => removeSnippet(snippet.id)}
                     >
@@ -347,8 +556,14 @@ export default function CodeGeneratorPage() {
                 </div>
               ))}
             </div>
+            <ExecutionConsole
+              result={executionResults.input}
+              running={runningPane === "input"}
+              language={inputLanguage}
+            />
             <footer className="code-pane-footer">
-              <span>Multiple snippets are sent together in order.</span>
+              <span id="source-run-help">Run supports {RUNNER_HELP}.</span>
+              <span>Format supports {FORMAT_HELP}.</span>
               <span><kbd>Ctrl</kbd> + <kbd>Enter</kbd> to convert</span>
             </footer>
           </section>
@@ -359,17 +574,40 @@ export default function CodeGeneratorPage() {
                 <h2 id="output-heading">Converted output</h2>
                 {status && <ResponseStatus active={busy}>{status}</ResponseStatus>}
               </div>
-              <Button type="button" variant="outline" className="code-copy-button" disabled={!output} onClick={copyOutput}>
-                {copied ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
-                {copied ? "Copied" : "Copy code"}
-              </Button>
+              <div className="code-pane-actions">
+                <Button type="button" variant="outline" className="code-tool-button" disabled={controlsBusy || !output} onClick={formatOutput}>
+                  {formatting === "output" ? <Loader2 className="animate-spin" aria-hidden="true" /> : <AlignLeft aria-hidden="true" />}
+                  {formatting === "output" ? "Formatting" : "Format"}
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="code-tool-button"
+                  disabled={controlsBusy || !output || !RUNNABLE_LANGUAGES.has(outputLanguage || language)}
+                  title={RUNNABLE_LANGUAGES.has(outputLanguage || language) ? "Run converted code in the Docker sandbox" : `Run supports ${RUNNER_HELP}`}
+                  aria-describedby="output-run-help"
+                  onClick={() => runCode("output")}
+                >
+                  {runningPane === "output" ? <Loader2 className="animate-spin" aria-hidden="true" /> : <Play aria-hidden="true" />}
+                  {runningPane === "output" ? "Running" : "Run output"}
+                </Button>
+                <Button type="button" variant="outline" className="code-tool-button" disabled={!output || busy} onClick={copyOutput}>
+                  {copied ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
+                  {copied ? "Copied" : "Copy"}
+                </Button>
+              </div>
             </header>
             <CodeOutput value={output} streaming={busy} />
+            <ExecutionConsole
+              result={executionResults.output}
+              running={runningPane === "output"}
+              language={outputLanguage || language}
+            />
             <footer className="code-pane-footer code-output-footer">
               <span>{(outputLanguage || language)
                 ? `Target language · ${outputLanguage || language}`
                 : "Choose a target language to begin"}</span>
-              <span>Output streams as the API responds</span>
+              <span id="output-run-help">Run supports {RUNNER_HELP}. Format supports {FORMAT_HELP}.</span>
             </footer>
           </section>
         </div>

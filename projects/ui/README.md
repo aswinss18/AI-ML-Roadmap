@@ -132,16 +132,22 @@ API on a separate port, pass `--port` to FastAPI and set
 
 ## Code generator
 
-Run `uv run fastapi dev main.py` from `projects/code-generator`. Open **Code
-generator** from the sidebar to add one or more source snippets, choose a target
-programming language, and stream the converted code into the output pane. The
-API uses its server configured model, so the UI has no model selector.
+Run `uv run fastapi dev main.py` from `projects/code-generator` with Docker
+Desktop running. Open **Code generator** from the sidebar to add one or more
+source snippets, choose input and target languages, format supported code, and
+stream the converted code into the output pane. The API uses its server
+configured model, so the UI has no model selector.
 
-The page posts `{code, language}` to `/generate_code` and reads the plain text
-response body as a stream. It uses `http://localhost:8000` by default. If the
-API runs on another port, set `NEXT_PUBLIC_CODE_GENERATOR_API_BASE_URL` in
-`.env.local` before starting Next.js. The API currently permits the frontend
-origin `http://localhost:3000`.
+The page posts `{code, source_language, language}` to `/generate_code` and reads
+the plain text response body as a stream. Format controls support JavaScript,
+TypeScript, JSON, HTML, CSS, Markdown, YAML, and GraphQL. Run controls use the
+local Docker sandbox, which currently supports Python, JavaScript, TypeScript,
+Java, C, C++, Go, Rust, Ruby, PHP, and Bash. Each run reports its elapsed time.
+
+The page uses `http://localhost:8000` by default. If the API runs on another
+port, set `NEXT_PUBLIC_CODE_GENERATOR_API_BASE_URL` in `.env.local` before
+starting Next.js. The API currently permits the frontend origin
+`http://localhost:3000`.
 
 ## Learn More
 
